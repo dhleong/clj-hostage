@@ -142,6 +142,18 @@
      ~@body))
 
 #_{:clj-kondo/ignore [:clojure-lsp/unused-public-var]}
+(defmacro when-check-fails [check-expression & body]
+  `(let [dry-run?# *dry-run?*]
+     (with-step {:name ~(str "check: " check-expression)
+                 :always-run? true}
+       (try
+         ~check-expression
+
+         (catch Exception e#
+           (binding [*dry-run?* dry-run?#]
+             ~@body))))))
+
+#_{:clj-kondo/ignore [:clojure-lsp/unused-public-var]}
 (defn shell [command & args]
   (let [opts {:name (str "shell: " (->> (into [command] args)
                                         (remove map?)
