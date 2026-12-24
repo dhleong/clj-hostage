@@ -142,9 +142,20 @@
      ~@body))
 
 #_{:clj-kondo/ignore [:clojure-lsp/unused-public-var]}
-(defmacro when-check-fails [check-expression & body]
+(defmacro with-output-suppressed [& body]
+  (let [maybe-output-types (first body)
+        output-types (cond
+                       (set? maybe-output-types) maybe-output-types
+                       (keyword? maybe-output-types) #{maybe-output-types})]
+    `(binding [*env* (assoc *env* :suppress-output? ~(or output-types
+                                                         #{:err :out}))]
+       ~@(cond-> body
+           output-types (next)))))
+
+#_{:clj-kondo/ignore [:clojure-lsp/unused-public-var]}
+(defmacro when-check-throws [check-expression & body]
   `(let [dry-run?# *dry-run?*]
-     (with-step {:name ~(str "check: " check-expression)
+     (with-step {:name ~(str "when check throws: " check-expression)
                  :always-run? true}
        (try
          ~check-expression
@@ -157,7 +168,17 @@
 (defn shell [command & args]
   (let [opts {:name (str "shell: " (->> (into [command] args)
                                         (remove map?)
-                                        (seq)))}]
+                                        (seq)))}
+        shell-opts (when-some [suppress (:suppress-output? *env*)]
+                     {:out (when (contains? suppress :out)
+                             :string)
+                      :err (when (contains? suppress :err)
+                             :string)})]
     (run-step opts
-              #(when-not *dry-run?*
-                 (apply process/shell command args)))))
+              (fn shell-step []
+                (when-not *dry-run?*
+                  (apply process/shell shell-opts command args))
+
+                ; Return true on "success" (above didn't throw)
+                ; so it can be used in expect/truthy?
+                true))))
